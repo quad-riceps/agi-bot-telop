@@ -67,7 +67,7 @@ def build_teleop_spec(cfg: SceneConfig | None = None) -> mujoco.MjSpec:
     # The official keyframe is sized for the full floating-base model.
     for key in list(spec.keys):
         spec.delete(key)
-    _remove_joints(spec, locked)
+    remove_joints(spec, locked)
 
     _make_position_servos(spec, cfg)
     _add_gravity_compensation(spec)
@@ -118,7 +118,7 @@ def load_teleop_model(path: Path = a3u.TELEOP_SCENE) -> mujoco.MjModel:
 # ---------------------------------------------------------------------------
 
 
-def _remove_joints(spec: mujoco.MjSpec, joint_names: set[str]) -> None:
+def remove_joints(spec: mujoco.MjSpec, joint_names: set[str]) -> None:
     """Delete joints plus every actuator / sensor that references them (body is welded at q=0)."""
     for act in list(spec.actuators):
         if act.target in joint_names:

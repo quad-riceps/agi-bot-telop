@@ -10,6 +10,10 @@ On the Vision Pro: open **Tracking Streamer**, press Start, note the IP.
 
 ## AgiBot A3 Ultra
 ```bash
+uv run scripts/teleop_a3u_sim.py --ip $AVP_IP                              # teleop in sim, scene shown in the AVP
+uv run scripts/teleop_a3u_sim.py --ip $AVP_IP --no-ar                      # teleop, local viewer only
+uv run scripts/teleop_a3u_sim.py --ip $AVP_IP --scale 1.3 --place 1.0 0 0 0
+uv run scripts/teleop_a3u_sim.py                                           # synthetic hands, no headset
 uv run python -m mujoco.viewer --mjcf=assets/agibot_a3u/scene_teleop.xml   # look at the teleop scene
 uv run scripts/build_a3u_scene.py                                          # regenerate it after changing scene.py
 uv run scripts/sim_a3u.py --motion hold|wave|grasp                         # scripted motion, MuJoCo viewer

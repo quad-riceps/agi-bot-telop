@@ -17,11 +17,23 @@ On the Vision Pro, install **Tracking Streamer** from the App Store, start it an
 ## Run
 
 ```bash
+uv run scripts/teleop_a3u_sim.py --ip <AVP_IP>                             # teleoperate the sim robot with the AVP
+uv run scripts/teleop_a3u_sim.py                                           # same pipeline, synthetic hands (no headset)
 uv run python -m mujoco.viewer --mjcf=assets/agibot_a3u/scene_teleop.xml   # inspect the scene
 uv run scripts/sim_a3u.py --motion wave                                    # scripted test motion (hold | wave | grasp)
-uv run scripts/sim_a3u.py --motion grasp --ip <AVP_IP>                     # same, also shown in the Vision Pro
-uv run pytest                                                              # scene / actuator checks
+uv run pytest                                                              # scene, retargeting and teleop checks
 ```
+
+### Teleoperating
+
+1. Start Tracking Streamer on the Vision Pro, then `uv run scripts/teleop_a3u_sim.py --ip <AVP_IP>`.
+2. Hold both hands in front of you like the robot's home pose: forearms forward, palms facing each other.
+   After a 3 s countdown (both hands tracked) the robot follows. The direction you face at that moment becomes the robot's forward direction.
+3. Arms: your palm *motion* is applied to the robot palm (clutched, `--scale` to amplify). Your palm *orientation* is copied.
+   Hands: finger shapes are retargeted; pinching thumb and finger closes the robot fingertips onto each other.
+4. If a hand loses tracking, that arm and hand hold still and re-anchor without a jump when tracking returns.
+   **Space** in the MuJoCo viewer pauses/resumes (clutch). **Backspace** resets the scene.
+5. `--place X Y Z YAW` positions the robot scene in your room (headset frame, z-up, metres).
 
 ## Layout
 
@@ -32,6 +44,11 @@ uv run pytest                                                              # sce
 | `src/agibot_teleop/a3u.py` | Joint groups / frames of the A3 Ultra (shared by the sim and the real-robot backend). |
 | `src/agibot_teleop/sim/scene.py` | Builds the teleop scene from the official MJCF (MjSpec). |
 | `src/agibot_teleop/sim/a3u_sim.py` | Sim wrapper: per-side arm (7) / hand (10) joint-position targets. |
+| `src/agibot_teleop/human.py` | Vision Pro tracking data → hands with keypoints, keypoint-based palm frames. |
+| `src/agibot_teleop/retarget/arm.py` | Palm pose targets → 2 × 7 arm joints (mink diff-IK, velocity + self-collision limits). |
+| `src/agibot_teleop/retarget/hand.py` | Hand keypoints → 10 hand joints (finger-vector + pinch matching, damped Gauss-Newton). |
+| `src/agibot_teleop/teleop.py` | Backend-independent teleop core: engage/clutch state machine, frame alignment, soft start. |
+| `src/agibot_teleop/synthetic.py` | Synthetic Vision Pro input for headset-free testing. |
 | `scripts/` | Entry points. |
 | `examples/`, `assets/mujoco_demos/` | Upstream VisionProTeleop examples (git-ignored, see fetch script). |
 
@@ -47,6 +64,24 @@ uv run pytest                                                              # sce
 ## Roadmap
 
 1. ✅ Teleop-ready sim scene of the A3 Ultra
-2. ⬜ Retargeting: AVP wrist poses → arm joints (diff-IK with `mink`), AVP finger joints → 10 hand joints, scene streamed into the AVP
-3. ⬜ Backend split (sim / real, same interface) + safety layer (deadman, rate limits, workspace limits, soft start)
+2. ✅ Retargeting: AVP palm poses → arm joints (diff-IK with `mink`), AVP finger keypoints → 10 hand joints, scene streamed into the AVP
+3. ⬜ Backend split (sim / real, same interface) + safety layer (deadman gesture, workspace limits, command watchdog). Joint-velocity limits, soft start and hold-on-tracking-loss already exist.
 4. ⬜ ROS 2 backend for the real robot (in gantry), head-camera video into the AVP
+
+## How the retargeting works
+
+* **Palm frames from keypoints.** Human and robot palm frames are built the same way from the wrist and the four knuckles.
+  x points along the fingers, z is the palm normal. This way no visionOS joint-axis conventions are needed, and human palm orientations are valid robot targets directly.
+* **Arms:** `mink` differential IK on an arm-only copy of the scene (14 joints).
+  It tracks a `<side>_palm` site on each wrist, with a small posture task towards home for the redundant elbow, joint and velocity limits (2 rad/s), and collision avoidance of forearms/hands against the torso and each other.
+  A side without tracking is frozen.
+* **Hands:** per finger, the knuckle→tip vector normalised by finger length, so the result is independent of hand size.
+  For the thumb, CMC→MCP/IP/tip vectors scaled by the hand-size ratio.
+  Thumb→fingertip pinch terms switch on below 6 cm and pull the robot tips together below 1.5 cm.
+  The solver does 3 damped Gauss-Newton steps per frame with box-constraint handling. The 6 coupled joints per hand go into the Jacobian through the model's mimic polynomials.
+  If the fit is clearly bad (thumb local minimum), it re-seeds the thumb.
+* **Checked without a headset** (`tests/test_retarget.py`):
+  * The hand reproduces robot-generated hand shapes to about 2 mm at the fingertips.
+  * The arm IK reaches reachable palm poses to under 3 mm.
+  * The synthetic end-to-end run tracks the palm motion to a few mm.
+  * Per 100 Hz step: about 1 ms IK, about 1.3 ms per hand, about 1.5 ms physics.
