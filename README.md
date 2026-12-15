@@ -28,7 +28,7 @@ uv run pytest                                                              # sce
 
 1. Start Tracking Streamer on the Vision Pro, then `uv run scripts/teleop_a3u_sim.py --ip <AVP_IP>`.
 2. Hold both hands in front of you like the robot's home pose (forearms forward, palms facing each other) and keep still.
-   After 1 s the scene is **placed automatically**: the robot faces where you face and its palms lie on your palms. Then it is sent to the headset, which takes a few seconds to appear.
+   After 1 s the scene is **placed automatically**: the robot stands on the floor at its real size (shoulders at 1.42 m), faces where you face, and its palms are at your palms' horizontal position. `--place-height hands` also lifts or sinks it so its palms are exactly on yours (the old behaviour). Then it is sent to the headset, which takes a few seconds to appear.
 3. After a 3 s countdown (both hands tracked) the robot follows. The robot hands stay on top of your real hands (absolute mapping).
    Your palm orientation is copied. Finger shapes are retargeted; pinching thumb and finger closes the robot fingertips onto each other.
 4. If a hand loses tracking, that arm and hand hold still. When tracking returns they blend back onto your hand over 1.5 s.

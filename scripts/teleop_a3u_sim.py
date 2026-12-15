@@ -7,8 +7,9 @@
 Start: hold both hands in front of you (forearms forward, palms facing each other, like the
 robot's home pose) and keep them still.
 * With --ip (and the scene in the AVP): after 1 s the scene is placed so the robot faces
-  where you face and its palms lie on yours, then sent to the headset. The robot hands then
-  follow your hands at their absolute position (they stay on top of your hands).
+  where you face, stands on the floor, and its palms are in front of / under yours (same
+  horizontal position; --place-height hands also matches the height), then it is sent to the
+  headset. The robot hands then follow your hands at their absolute position.
 * With --place X Y Z YAW: fixed placement, relative (clutched) hand motion.
 After a 3 s countdown with both hands tracked, the robot follows.
 Space (in the MuJoCo viewer): pause / resume (clutch, re-anchors on resume). Backspace: reset.
@@ -54,13 +55,15 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=50051, help="MuJoCo-AR gRPC port on the AVP")
     parser.add_argument("--place", type=float, nargs=4, default=None, metavar=("X", "Y", "Z", "YAW_DEG"),
                         help="fixed scene placement in the AVP frame (default: automatic, robot overlays you)")
+    parser.add_argument("--place-height", choices=["floor", "hands"], default="floor",
+                        help="automatic placement: robot standing on the floor (default) or lifted/sunk so its palms are on yours")
     parser.add_argument("--mapping", choices=["absolute", "relative"], default=None,
                         help="palm position mapping (default: absolute with automatic placement, else relative)")
     parser.add_argument("--no-ar", action="store_true", help="with --ip: use hand tracking only, don't show the scene in the AVP")
     parser.add_argument("--scale", type=float, default=1.0, help="human -> robot palm motion scale")
     parser.add_argument("--countdown", type=float, default=3.0, help="seconds to hold still before engaging")
     parser.add_argument("--smoothing", type=float, default=0.2, help="palm target low-pass (0 = off, ->1 = slow)")
-    parser.add_argument("--max-joint-vel", type=float, default=4.0,
+    parser.add_argument("--max-joint-vel", type=float, default=2.0,
                         help="arm joint speed limit in the IK [rad/s] (keep low on the real robot)")
     parser.add_argument("--viewer", action=argparse.BooleanOptionalAction, default=None,
                         help="local MuJoCo viewer on this machine (default: on without --ip, off with --ip)")
@@ -108,7 +111,8 @@ def main() -> None:
         world_from_robot = pose(rot_z(np.radians(yaw)), np.array([x, y, z]))
     elif auto_place:
         print("Hold both hands in front of you (forearms forward, palms facing each other) and keep still ...")
-        aligner = SceneAligner({s: teleop.arm_ik.palm_pose(s) for s in a3u.SIDES})
+        aligner = SceneAligner({s: teleop.arm_ik.palm_pose(s) for s in a3u.SIDES},
+                               floor_z=0.0 if args.place_height == "floor" else None)
         t0 = time.perf_counter()
         while world_from_robot is None:
             t = time.perf_counter() - t0

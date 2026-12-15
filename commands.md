@@ -14,7 +14,7 @@ uv run scripts/teleop_a3u_sim.py --ip $AVP_IP                              # tel
 uv run scripts/teleop_a3u_sim.py --ip $AVP_IP --viewer                     # + MuJoCo viewer on this machine
 uv run scripts/teleop_a3u_sim.py --ip $AVP_IP --no-ar --viewer             # teleop, local viewer only
 uv run scripts/teleop_a3u_sim.py --ip $AVP_IP --place 1.0 0 0 90 --scale 1.3   # fixed placement, clutched motion
-uv run scripts/teleop_a3u_sim.py --ip $AVP_IP --smoothing 0 --max-joint-vel 6   # snappier (default 0.2 / 4 rad/s)
+uv run scripts/teleop_a3u_sim.py --ip $AVP_IP --smoothing 0 --max-joint-vel 3   # snappier (default 0.2 / 4 rad/s)
 uv run scripts/teleop_a3u_sim.py                                           # synthetic hands, no headset
 uv run python -m mujoco.viewer --mjcf=assets/agibot_a3u/scene_teleop.xml   # look at the teleop scene
 uv run scripts/build_a3u_scene.py                                          # regenerate it after changing scene.py

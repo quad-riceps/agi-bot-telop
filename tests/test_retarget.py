@@ -160,15 +160,18 @@ def test_scene_aligner_places_robot_on_user():
     sim = A3USim()
     tele = A3UTeleop(sim.xml_path)
     human = SyntheticHuman(sim.model, yaw_deg=90.0, start_delay=100.0, origin=(0.4, -0.3, 0.1))
-    aligner = SceneAligner({s: tele.arm_ik.palm_pose(s) for s in a3u.SIDES}, hold_time=1.0)
-    T = None
-    for k in range(150):
-        T = aligner.update(human.frame(0.0), k * 0.01)
-        if T is not None:
-            break
-    assert T is not None
-    x, y, z, yaw = yaw_placement(T)
-    assert np.allclose([x, y, z], [0.4, -0.3, 0.1], atol=1e-6) and abs(yaw - 90.0) < 1e-6
+    palms = {s: tele.arm_ik.palm_pose(s) for s in a3u.SIDES}
+    # floor_z=None: palms on palms (robot lifted by 0.1); default: robot floor on the AVP floor
+    for floor_z, z_expected in ((None, 0.1), (0.0, 0.0)):
+        aligner = SceneAligner(palms, hold_time=1.0, floor_z=floor_z)
+        T = None
+        for k in range(150):
+            T = aligner.update(human.frame(0.0), k * 0.01)
+            if T is not None:
+                break
+        assert T is not None
+        x, y, z, yaw = yaw_placement(T)
+        assert np.allclose([x, y, z], [0.4, -0.3, z_expected], atol=1e-6) and abs(yaw - 90.0) < 1e-6
     # a moving user is not placed
     moving = SceneAligner({s: tele.arm_ik.palm_pose(s) for s in a3u.SIDES}, hold_time=1.0)
     mover = SyntheticHuman(sim.model, start_delay=0.0, radius=0.1, motion_period=1.0)

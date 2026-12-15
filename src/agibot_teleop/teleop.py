@@ -114,12 +114,19 @@ class SceneAligner:
     transform AVP world <- robot frame: a rotation about the vertical axis so the robot faces
     where the user faces, and a translation that puts the midpoint of the robot's palms (given,
     robot frame) on the midpoint of the user's palms.
+
+    With ``floor_z`` set (default 0: the AVP world origin is on the floor) only the horizontal
+    position comes from the hands and the robot's floor is put at that height, so the robot
+    keeps its real size next to the user instead of being lifted or sunk to match where the
+    hands happen to be held.
     """
 
-    def __init__(self, robot_palms: dict[str, np.ndarray], hold_time: float = 1.0, tolerance: float = 0.03):
+    def __init__(self, robot_palms: dict[str, np.ndarray], hold_time: float = 1.0, tolerance: float = 0.03,
+                 floor_z: float | None = 0.0):
         self.robot_mid = np.mean([robot_palms[s][:3, 3] for s in a3u.SIDES], axis=0)
         self.hold_time = hold_time
         self.tolerance = tolerance
+        self.floor_z = floor_z
         self._window: collections.deque = collections.deque()
 
     def update(self, frame: HumanFrame | None, now: float) -> np.ndarray | None:
@@ -137,7 +144,10 @@ class SceneAligner:
         if np.ptp(mids, axis=0).max() > self.tolerance or np.ptp(yaws) > np.radians(10):
             return None  # not still yet
         R = rot_z(float(np.mean(yaws)))
-        return pose(R, mids.mean(axis=0) - R @ self.robot_mid)
+        p = mids.mean(axis=0) - R @ self.robot_mid
+        if self.floor_z is not None:
+            p[2] = self.floor_z
+        return pose(R, p)
 
 
 class A3UTeleop:
