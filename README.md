@@ -27,13 +27,14 @@ uv run pytest                                                              # sce
 ### Teleoperating
 
 1. Start Tracking Streamer on the Vision Pro, then `uv run scripts/teleop_a3u_sim.py --ip <AVP_IP>`.
-2. Hold both hands in front of you like the robot's home pose: forearms forward, palms facing each other.
-   After a 3 s countdown (both hands tracked) the robot follows. The direction you face at that moment becomes the robot's forward direction.
-3. Arms: your palm *motion* is applied to the robot palm (clutched, `--scale` to amplify). Your palm *orientation* is copied.
-   Hands: finger shapes are retargeted; pinching thumb and finger closes the robot fingertips onto each other.
-4. If a hand loses tracking, that arm and hand hold still and re-anchor without a jump when tracking returns.
-   **Space** in the MuJoCo viewer pauses/resumes (clutch). **Backspace** resets the scene.
-5. `--place X Y Z YAW` positions the robot scene in your room (headset frame, z-up, metres).
+2. Hold both hands in front of you like the robot's home pose (forearms forward, palms facing each other) and keep still.
+   After 1 s the scene is **placed automatically**: the robot faces where you face and its palms lie on your palms. Then it is sent to the headset, which takes a few seconds to appear.
+3. After a 3 s countdown (both hands tracked) the robot follows. The robot hands stay on top of your real hands (absolute mapping).
+   Your palm orientation is copied. Finger shapes are retargeted; pinching thumb and finger closes the robot fingertips onto each other.
+4. If a hand loses tracking, that arm and hand hold still. When tracking returns they blend back onto your hand over 1.5 s.
+   **Space** in the MuJoCo viewer pauses/resumes. **Backspace** resets the scene.
+   The local viewer is off with `--ip` (the scene is in the headset); add `--viewer` to open it.
+5. Manual placement instead: `--place X Y Z YAW` (headset frame, z-up, metres). It uses relative, clutched hand motion (`--scale` to amplify); `--mapping absolute` keeps absolute positions.
 
 ## Layout
 

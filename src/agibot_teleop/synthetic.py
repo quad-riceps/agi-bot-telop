@@ -1,6 +1,6 @@
 """Synthetic Vision Pro input for testing the teleop pipeline without a headset.
 
-A virtual user stands at the AVP origin, facing ``yaw_deg`` in the AVP world, holds both
+A virtual user stands at ``origin`` (AVP world), facing ``yaw_deg``, holds both
 hands in the robot's home pose (palms facing each other) and
 * moves the palms on circles (radius ``radius``) in the vertical plane in front of them,
 * tilts the wrists a little,
@@ -24,7 +24,8 @@ from agibot_teleop.teleop import rot_z
 
 class SyntheticHuman:
     def __init__(self, model: mujoco.MjModel, yaw_deg: float = 90.0, radius: float = 0.08,
-                 motion_period: float = 6.0, grasp_period: float = 4.0, start_delay: float = 0.0):
+                 motion_period: float = 6.0, grasp_period: float = 4.0, start_delay: float = 0.0,
+                 origin=(0.0, 0.0, 0.0)):
         self.model = model
         self.data = mujoco.MjData(model)
         self.yaw = np.radians(yaw_deg)
@@ -32,6 +33,7 @@ class SyntheticHuman:
         self.motion_period = motion_period
         self.grasp_period = grasp_period
         self.start_delay = start_delay
+        self.origin = np.asarray(origin, float)
 
         mujoco.mj_resetData(model, self.data)
         mujoco.mj_forward(model, self.data)
@@ -92,9 +94,9 @@ class SyntheticHuman:
             wrist_robot[:3, 3] += offset
             wrist = np.eye(4)
             wrist[:3, :3] = R_world @ wrist_robot[:3, :3]
-            wrist[:3, 3] = R_world @ wrist_robot[:3, 3]
+            wrist[:3, 3] = R_world @ wrist_robot[:3, 3] + self.origin
             hands[s] = HumanHand(wrist=wrist, keypoints=keypoints)
         head = np.eye(4)
         head[:3, :3] = R_world
-        head[:3, 3] = R_world @ self.head[:3, 3]
+        head[:3, 3] = R_world @ self.head[:3, 3] + self.origin
         return HumanFrame(head=head, hands=hands)

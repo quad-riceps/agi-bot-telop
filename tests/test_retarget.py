@@ -9,7 +9,7 @@ from agibot_teleop.retarget.arm import ArmIK
 from agibot_teleop.retarget.hand import HandRetargetConfig, HandRetargeter
 from agibot_teleop.sim.a3u_sim import A3USim
 from agibot_teleop.synthetic import SyntheticHuman
-from agibot_teleop.teleop import A3UTeleop, State
+from agibot_teleop.teleop import A3UTeleop, SceneAligner, State, TeleopConfig, pose, rot_z, yaw_placement
 
 
 @pytest.fixture(scope="module")
@@ -151,3 +151,53 @@ def test_parse_tracking_dict_and_untracked_hand():
     raw["right_fingers"] = np.tile(np.eye(4), (25, 1, 1))  # untracked hand
     assert sorted(parse_tracking(raw).hands) == ["left"]
     assert parse_tracking(None) is None
+
+
+def test_scene_aligner_places_robot_on_user():
+    sim = A3USim()
+    tele = A3UTeleop(sim.xml_path)
+    human = SyntheticHuman(sim.model, yaw_deg=90.0, start_delay=100.0, origin=(0.4, -0.3, 0.1))
+    aligner = SceneAligner({s: tele.arm_ik.palm_pose(s) for s in a3u.SIDES}, hold_time=1.0)
+    T = None
+    for k in range(150):
+        T = aligner.update(human.frame(0.0), k * 0.01)
+        if T is not None:
+            break
+    assert T is not None
+    x, y, z, yaw = yaw_placement(T)
+    assert np.allclose([x, y, z], [0.4, -0.3, 0.1], atol=1e-6) and abs(yaw - 90.0) < 1e-6
+    # a moving user is not placed
+    moving = SceneAligner({s: tele.arm_ik.palm_pose(s) for s in a3u.SIDES}, hold_time=1.0)
+    mover = SyntheticHuman(sim.model, start_delay=0.0, radius=0.1, motion_period=1.0)
+    assert all(moving.update(mover.frame(k * 0.01), k * 0.01) is None for k in range(200))
+
+
+def test_absolute_mapping_overlays_robot_and_human_palms():
+    sim = A3USim()
+    tele = A3UTeleop(sim.xml_path, TeleopConfig(mapping="absolute"))
+    human = SyntheticHuman(sim.model, yaw_deg=-120.0, start_delay=4.0, origin=(1.0, 2.0, 0.05))
+    T = pose(rot_z(np.radians(-120.0)), np.array([1.0, 2.0, 0.05]))
+    tele.set_world_from_robot(T)
+    tele.reset({s: sim.arm_positions(s) for s in a3u.SIDES}, {s: sim.hand_positions(s) for s in a3u.SIDES})
+    errors = []
+    while sim.time < 9.0:
+        t = sim.time
+        frame = human.frame(t)
+        cmd = tele.update(frame, t, 0.01)
+        for s in a3u.SIDES:
+            sim.set_arm_targets(s, cmd.arm[s])
+            sim.set_hand_targets(s, cmd.hand[s])
+        sim.step(round(0.01 / sim.timestep))
+        if t > 6.0:
+            for s in a3u.SIDES:
+                robot_palm_world = T @ tele.arm_ik.palm_pose(s)
+                errors.append(np.linalg.norm(robot_palm_world[:3, 3] - frame.hands[s].palm_pose_world()[:3, 3]))
+    assert np.median(errors) < 0.01
+    assert max(errors) < 0.03
+
+
+def test_absolute_mapping_requires_alignment():
+    sim = A3USim()
+    tele = A3UTeleop(sim.xml_path, TeleopConfig(mapping="absolute", engage_countdown=0.0))
+    with pytest.raises(RuntimeError):
+        tele.update(SyntheticHuman(sim.model).frame(0.0), 0.0, 0.01)

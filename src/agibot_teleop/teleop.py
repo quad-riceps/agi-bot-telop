@@ -2,15 +2,23 @@
 
 Mapping
 -------
-* Frame alignment: at engagement the user's forward direction is taken from the head to the
-  midpoint of the wrists (projected to the floor) and rotated onto the robot's +x axis.
-* Palm position: relative ("clutched"). Each side is anchored when it is (re-)acquired;
-  afterwards the robot palm moves by ``position_scale`` times the human palm displacement.
+* Frame alignment, either
+  - fixed (``set_world_from_robot``): a known robot-frame -> AVP-world transform, e.g. the
+    placement of the sim scene in the headset (see ``SceneAligner``), or
+  - from the user: at engagement the user's forward direction (head -> midpoint of the wrists,
+    on the floor plane) is rotated onto the robot's +x axis.
+* Palm position, ``mapping``:
+  - "absolute" (needs a fixed alignment): the robot palm goes to the human palm expressed in
+    the robot frame, so with the scene placed by ``SceneAligner`` the robot hands lie on the
+    user's hands in the headset.
+  - "relative" ("clutched"): each side is anchored when it is (re-)acquired; afterwards the
+    robot palm moves by ``position_scale`` times the human palm displacement.
 * Palm orientation: absolute in the aligned frame (the robot palm faces where the human palm
   faces), possible because both palm frames are built from the same hand keypoints.
 * Fingers: keypoint retargeting (``HandRetargeter``).
-* Soft start: after (re-)anchoring, palm orientation and finger targets are blended from the
-  robot's current state to the mapped targets over ``ramp_time``.
+* Soft start: after (re-)anchoring, palm orientation, finger targets and (absolute mapping)
+  palm position are blended from the robot's current state to the mapped targets over
+  ``ramp_time``.
 * Tracking loss of a side: that arm and hand hold their last targets; the side is re-anchored
   when tracking returns.
 
@@ -20,6 +28,7 @@ the start pose) -> ENGAGED. ``pause()`` / ``resume()`` (clutch) at any time.
 
 from __future__ import annotations
 
+import collections
 import enum
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,7 +55,8 @@ class TeleopConfig:
     position_scale: float = 1.0
     engage_countdown: float = 3.0   # [s] both hands tracked before engaging
     ramp_time: float = 1.5          # [s] soft start after (re-)anchoring
-    smoothing: float = 0.5          # low-pass on palm targets per update (0 = off, ->1 = slow)
+    smoothing: float = 0.2          # low-pass on palm targets per update (0 = off, ->1 = slow)
+    mapping: str = "relative"       # "relative" (clutched) or "absolute" (needs a fixed alignment)
     arm: ArmIKConfig = field(default_factory=ArmIKConfig)
     hand: HandRetargetConfig = field(default_factory=HandRetargetConfig)
 
@@ -85,6 +95,51 @@ def user_yaw(frame: HumanFrame) -> float:
     return float(np.arctan2(forward[1], forward[0]))
 
 
+def pose(R: np.ndarray, p: np.ndarray) -> np.ndarray:
+    T = np.eye(4)
+    T[:3, :3] = R
+    T[:3, 3] = p
+    return T
+
+
+def yaw_placement(T: np.ndarray) -> list[float]:
+    """[x, y, z, yaw_deg] (avp_stream ``relative_to``) of a z-rotation + translation."""
+    return [float(T[0, 3]), float(T[1, 3]), float(T[2, 3]), float(np.degrees(np.arctan2(T[1, 0], T[0, 0])))]
+
+
+class SceneAligner:
+    """Places the robot frame in the AVP world so the robot overlays the user.
+
+    Waits until both hands are tracked and held still for ``hold_time`` s, then returns the
+    transform AVP world <- robot frame: a rotation about the vertical axis so the robot faces
+    where the user faces, and a translation that puts the midpoint of the robot's palms (given,
+    robot frame) on the midpoint of the user's palms.
+    """
+
+    def __init__(self, robot_palms: dict[str, np.ndarray], hold_time: float = 1.0, tolerance: float = 0.03):
+        self.robot_mid = np.mean([robot_palms[s][:3, 3] for s in a3u.SIDES], axis=0)
+        self.hold_time = hold_time
+        self.tolerance = tolerance
+        self._window: collections.deque = collections.deque()
+
+    def update(self, frame: HumanFrame | None, now: float) -> np.ndarray | None:
+        if frame is None or not all(s in frame.hands for s in a3u.SIDES):
+            self._window.clear()
+            return None
+        mid = np.mean([frame.hands[s].palm_pose_world()[:3, 3] for s in a3u.SIDES], axis=0)
+        self._window.append((now, mid, user_yaw(frame)))
+        while self._window and now - self._window[0][0] > self.hold_time:
+            self._window.popleft()
+        if now - self._window[0][0] < 0.9 * self.hold_time:
+            return None
+        mids = np.array([m for _, m, _ in self._window])
+        yaws = np.unwrap([y for _, _, y in self._window])
+        if np.ptp(mids, axis=0).max() > self.tolerance or np.ptp(yaws) > np.radians(10):
+            return None  # not still yet
+        R = rot_z(float(np.mean(yaws)))
+        return pose(R, mids.mean(axis=0) - R @ self.robot_mid)
+
+
 class A3UTeleop:
     def __init__(self, scene_xml: Path = a3u.TELEOP_SCENE, cfg: TeleopConfig | None = None):
         self.cfg = cfg or TeleopConfig()
@@ -93,10 +148,13 @@ class A3UTeleop:
         self.hands = {s: HandRetargeter(hand_model, s, self.cfg.hand) for s in a3u.SIDES}
         self.state = State.WAITING
         self._yaw = 0.0
+        self._world_from_robot: np.ndarray | None = None
         self._t_countdown = 0.0
         self._anchors: dict[str, _Anchor] = {}
         self._targets: dict[str, np.ndarray] = {}
         self._hand_cmd = {s: np.zeros(10) for s in a3u.SIDES}
+        self._q_hand = {s: np.zeros(10) for s in a3u.SIDES}
+        self._last_keypoints: dict[str, np.ndarray] = {}
         self.reset()
 
     # -- control ---------------------------------------------------------------
@@ -108,9 +166,15 @@ class A3UTeleop:
             q = np.zeros(10) if q_hand is None else np.asarray(q_hand[s], float)
             self.hands[s].reset(q)
             self._hand_cmd[s] = self.hands[s].q.copy()
+            self._q_hand[s] = self.hands[s].q.copy()
+        self._last_keypoints.clear()
         self._targets = {s: self.arm_ik.palm_pose(s) for s in a3u.SIDES}
         self._anchors.clear()
         self.state = State.WAITING
+
+    def set_world_from_robot(self, T: np.ndarray | None) -> None:
+        """Fix the robot-frame -> AVP-world transform (None: estimate the heading at engagement)."""
+        self._world_from_robot = None if T is None else np.asarray(T, float).copy()
 
     def pause(self) -> None:
         self.state = State.PAUSED
@@ -136,6 +200,8 @@ class A3UTeleop:
                 self.state = State.WAITING
             elif now - self._t_countdown >= self.cfg.engage_countdown:
                 self._yaw = user_yaw(frame)
+                if self.cfg.mapping == "absolute" and self._world_from_robot is None:
+                    raise RuntimeError('mapping="absolute" needs set_world_from_robot() before engaging')
                 self._anchors.clear()
                 self.state = State.ENGAGED
             else:
@@ -143,16 +209,19 @@ class A3UTeleop:
         if self.state != State.ENGAGED:
             return self._hold()
 
-        R_align = rot_z(-self._yaw)  # AVP world -> robot frame (rotation only, motion is relative)
+        if self._world_from_robot is not None:
+            robot_from_world = np.linalg.inv(self._world_from_robot)
+        else:  # rotation only: with relative mapping only motion matters
+            robot_from_world = pose(rot_z(-self._yaw), np.zeros(3))
+        absolute = self.cfg.mapping == "absolute"
         targets = {}
         for s in a3u.SIDES:
             hand = frame.hands.get(s) if frame is not None else None
             if hand is None:
                 self._anchors.pop(s, None)  # re-anchor when tracking returns
                 continue
-            palm = hand.palm_pose_world()
-            h_pos = R_align @ palm[:3, 3]
-            h_rot = R_align @ palm[:3, :3]
+            palm = robot_from_world @ hand.palm_pose_world()
+            h_pos, h_rot = palm[:3, 3], palm[:3, :3]
             if s not in self._anchors:
                 self._anchors[s] = _Anchor(h_pos, self.arm_ik.palm_pose(s), self._hand_cmd[s].copy(), now)
                 self._targets[s] = self._anchors[s].robot_palm.copy()
@@ -160,7 +229,10 @@ class A3UTeleop:
             alpha = float(np.clip((now - a.time) / self.cfg.ramp_time, 0.0, 1.0)) if self.cfg.ramp_time > 0 else 1.0
 
             goal = np.eye(4)
-            goal[:3, 3] = a.robot_palm[:3, 3] + self.cfg.position_scale * (h_pos - a.human_pos)
+            if absolute:
+                goal[:3, 3] = a.robot_palm[:3, 3] + alpha * (h_pos - a.robot_palm[:3, 3])
+            else:
+                goal[:3, 3] = a.robot_palm[:3, 3] + self.cfg.position_scale * (h_pos - a.human_pos)
             goal[:3, :3] = slerp(a.robot_palm[:3, :3], h_rot, alpha)
             # low-pass
             k = 1.0 - self.cfg.smoothing
@@ -170,8 +242,13 @@ class A3UTeleop:
             filt[:3, :3] = slerp(prev[:3, :3], goal[:3, :3], k)
             self._targets[s] = targets[s] = filt
 
-            q_hand = self.hands[s].solve(hand)
-            self._hand_cmd[s] = (1 - alpha) * a.hand_q + alpha * q_hand
+            # Only re-solve the hand for new tracking data (the AVP streams at ~90 Hz, the
+            # control loop runs at 100 Hz and repeats frames when catching up).
+            last = self._last_keypoints.get(s)
+            if last is None or not np.array_equal(last, hand.keypoints):
+                self._q_hand[s] = self.hands[s].solve(hand)
+                self._last_keypoints[s] = hand.keypoints.copy()
+            self._hand_cmd[s] = (1 - alpha) * a.hand_q + alpha * self._q_hand[s]
 
         arm = self.arm_ik.solve(targets, dt)
         return Command(arm=arm, hand={s: q.copy() for s, q in self._hand_cmd.items()}, state=self.state,
