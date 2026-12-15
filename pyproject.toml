@@ -1,0 +1,37 @@
+[project]
+name = "agibot-teleop"
+version = "0.1.0"
+description = "Apple Vision Pro teleoperation of the AgiBot A3 Ultra (arms + dexterous hands), in MuJoCo and on the real robot"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    # Python side of the "Tracking Streamer" visionOS app (App Store version needs >= 2.50)
+    "avp_stream>=2.51",
+    "numpy",
+    "scipy",
+    "opencv-python",
+    "mujoco>=3.3",    # MjSpec editing API used to build the teleop scene
+    "pydub",          # upstream examples 03 / 08 (audio; also needs system ffmpeg)
+]
+
+[project.optional-dependencies]
+# Stream MuJoCo scenes into the Vision Pro (MuJoCo XML -> USDZ conversion)
+usd = [
+    "mujoco-usd-converter",
+    # tinyobjloader 2.0.0+ dropped ObjReader, which mujoco-usd-converter 0.11 still uses -> mesh conversion crashes
+    "tinyobjloader==2.0.0rc13",
+]
+# Differential IK (arm retargeting; also upstream examples 11 / 12)
+diffik = ["mink", "loop-rate-limiters"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agibot_teleop"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
