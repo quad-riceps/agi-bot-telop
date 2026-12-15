@@ -57,6 +57,7 @@ uv run pytest                                                              # sce
 
 * No free joint: the pelvis is fixed with the feet 5 cm above the floor (gantry).
 * Legs, waist and head are locked at zero. Use `build_a3u_scene.py --unlock-waist --unlock-head` to keep them actuated.
+* The official model's wrist cameras are removed because our robot has none. Use `build_a3u_scene.py --wrist-cameras` to keep them.
 * Arm and finger actuators are joint-position servos: `kp = torque limit / 0.1 rad` (arms) or `/ 0.2 rad` (fingers), critically damped, clipped to the joint ranges. The torque limits come from the official model (e.g. shoulder 60 Nm, wrist 6 Nm, finger 1.8 Nm).
 * Gravity compensation on arms and hands, taken from the same torque budget.
 * 10 actuated joints per hand. The other 6 finger joints follow through the model's mimic constraints.
@@ -77,7 +78,7 @@ uv run pytest                                                              # sce
   It tracks a `<side>_palm` site on each wrist, with a small posture task towards home for the redundant elbow, joint and velocity limits (2 rad/s), and collision avoidance of forearms/hands against the torso and each other.
   A side without tracking is frozen.
 * **Hands:** per finger, the knuckle→tip vector normalised by finger length, so the result is independent of hand size.
-  For the thumb, CMC→MCP/IP/tip vectors scaled by the hand-size ratio.
+  For the thumb, the CMC→MCP direction plus MCP→tip and CMC→tip vectors normalized by chain length, like the fingers. The robot thumb's proportions differ from a human's, so absolute lengths would curl it.
   Thumb→fingertip pinch terms switch on below 6 cm and pull the robot tips together below 1.5 cm.
   The solver does 3 damped Gauss-Newton steps per frame with box-constraint handling. The 6 coupled joints per hand go into the Jacobian through the model's mimic polynomials.
   If the fit is clearly bad (thumb local minimum), it re-seeds the thumb.

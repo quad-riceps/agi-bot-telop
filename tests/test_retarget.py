@@ -37,7 +37,10 @@ def test_hand_retargeting_recovers_robot_hand_shapes(model, side):
             q = hr.solve(hand)
         tips, tips_true = hr.fingertips_in_palm(q), gen.fingertips_in_palm(q_true)
         errors.append(max(np.linalg.norm(tips[f] - tips_true[f]) for f in tips))
-    assert np.median(errors) < 0.003
+    # The thumb is normalised by chain length, which assumes rigid bones; in these robot-made
+    # keypoints the MCP -> IP "bone" spans the robot's hidden pip joint and shrinks with curl,
+    # costing a few mm at the thumb tip (fingers stay ~1 mm).
+    assert np.median(errors) < 0.004
     assert max(errors) < 0.01
 
 
@@ -201,3 +204,50 @@ def test_absolute_mapping_requires_alignment():
     tele = A3UTeleop(sim.xml_path, TeleopConfig(mapping="absolute", engage_countdown=0.0))
     with pytest.raises(RuntimeError):
         tele.update(SyntheticHuman(sim.model).frame(0.0), 0.0, 0.01)
+
+
+def _human_thumb(gen: HandRetargeter, q: np.ndarray, ip_bend_deg: float, hand_scale: float = 1.0) -> HumanHand:
+    """Robot-derived hand, scaled by ``hand_scale``, whose thumb is replaced by one with human
+    proportions (metacarpal 46, proximal 32, distal 25 mm), bent by ``ip_bend_deg`` at MCP and IP."""
+    from agibot_teleop.human import THUMB
+
+    hand = _human_from_robot(gen, q)
+    k = hand.keypoints
+    k *= hand_scale
+    cmc, mcp, ip, tip = THUMB
+    u1 = k[mcp] - k[cmc]
+    u1 /= np.linalg.norm(u1)
+    u2 = k[tip] - k[mcp]
+    u2 /= np.linalg.norm(u2)
+    axis = np.cross(u2, k[TIP["index"]] - k[mcp])  # bend towards the index finger
+    axis /= np.linalg.norm(axis)
+
+    def bend(v, deg):
+        a = np.radians(deg)
+        return v * np.cos(a) + np.cross(axis, v) * np.sin(a) + axis * (axis @ v) * (1 - np.cos(a))
+
+    k[mcp] = k[cmc] + 0.046 * u1
+    k[ip] = k[mcp] + 0.032 * bend(u2, ip_bend_deg)
+    k[tip] = k[ip] + 0.025 * bend(u2, 2 * ip_bend_deg)
+    return hand
+
+
+def test_straight_human_thumb_gives_straight_robot_thumb(model):
+    """Human thumb proportions differ from the robot's; a straight thumb must stay straight."""
+    side = "left"
+    gen = HandRetargeter(model, side)
+    q_open = np.clip(np.zeros(10), gen.lower, gen.upper)
+    q_open[2] = -0.2  # robot thumb straight
+    mcp = a3u.HAND_JOINTS[side].index("L_thumb_mcp_joint")
+
+    def thumb_mcp(ip_bend_deg, hand_scale):
+        hr = HandRetargeter(model, side, HandRetargetConfig(pinch_weight=0.0))
+        hand = _human_thumb(gen, q_open, ip_bend_deg, hand_scale)
+        for _ in range(20):
+            q = hr.solve(hand)
+        return q[mcp]
+
+    for hand_scale in (1.0, 1.1):  # robot-sized and adult-sized human hand
+        straight, half, bent = (thumb_mcp(b, hand_scale) for b in (0.0, 20.0, 40.0))
+        assert straight > -0.35, straight  # range is [-0.84, 0]; -0.84 is the U shape
+        assert straight > half > bent > -0.8, (straight, half, bent)  # gradual, no snapping

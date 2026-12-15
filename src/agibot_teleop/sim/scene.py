@@ -48,6 +48,8 @@ class SceneConfig:
     add_objects: bool = True
     # Table top height below the wrists in the home pose [m].
     table_below_wrist: float = 0.12
+    # The official model has a camera on each wrist looking at the grasp point; ours has none.
+    wrist_cameras: bool = False
 
 
 def build_teleop_spec(cfg: SceneConfig | None = None) -> mujoco.MjSpec:
@@ -68,6 +70,8 @@ def build_teleop_spec(cfg: SceneConfig | None = None) -> mujoco.MjSpec:
     for key in list(spec.keys):
         spec.delete(key)
     remove_joints(spec, locked)
+    if not cfg.wrist_cameras:
+        remove_meshes(spec, set(a3u.WRIST_CAMERA_MESHES.values()))
 
     _make_position_servos(spec, cfg)
     _add_gravity_compensation(spec)
@@ -128,6 +132,16 @@ def remove_joints(spec: mujoco.MjSpec, joint_names: set[str]) -> None:
             spec.delete(sensor)
     for name in joint_names:
         spec.delete(spec.joint(name))
+
+
+def remove_meshes(spec: mujoco.MjSpec, mesh_names: set[str]) -> None:
+    """Delete the mesh assets ``mesh_names`` and every geom that uses them."""
+    for geom in list(spec.geoms):
+        if geom.type == mujoco.mjtGeom.mjGEOM_MESH and geom.meshname in mesh_names:
+            spec.delete(geom)
+    for mesh in list(spec.meshes):
+        if mesh.name in mesh_names:
+            spec.delete(mesh)
 
 
 def _make_position_servos(spec: mujoco.MjSpec, cfg: SceneConfig) -> None:

@@ -18,12 +18,14 @@ def main() -> None:
     parser.add_argument("--unlock-waist", action="store_true", help="keep the 3 waist joints actuated")
     parser.add_argument("--unlock-head", action="store_true", help="keep the 2 head joints actuated")
     parser.add_argument("--no-objects", action="store_true", help="table without the cube / bottle")
+    parser.add_argument("--wrist-cameras", action="store_true", help="keep the official model's wrist cameras")
     args = parser.parse_args()
 
     cfg = SceneConfig(
         lock_waist=not args.unlock_waist,
         lock_head=not args.unlock_head,
         add_objects=not args.no_objects,
+        wrist_cameras=args.wrist_cameras,
     )
     path = write_teleop_scene(args.out, cfg)
     model = mujoco.MjModel.from_xml_path(str(path))

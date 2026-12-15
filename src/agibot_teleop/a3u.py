@@ -73,6 +73,7 @@ FINGERTIP_SITES: dict[str, tuple[str, ...]] = {
 # Arm end-effector frame (last arm link; the hand is mounted on it).
 WRIST_BODY = {side: f"{side}_wrist_yaw_Link" for side in SIDES}
 SHOULDER_BODY = {side: f"{side}_shoulder_pitch_Link" for side in SIDES}
+WRIST_CAMERA_MESHES = {side: f"{side}_hand_camera_Link" for side in SIDES}  # visual only in the official model
 
 WAIST_JOINTS = ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")
 HEAD_JOINTS = ("head_yaw_joint", "ultra_head_pitch_joint")

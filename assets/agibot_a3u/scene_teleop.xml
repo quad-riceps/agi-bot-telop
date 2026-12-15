@@ -52,7 +52,6 @@
     <mesh name="left_wrist_roll_Link" content_type="model/stl" file="left_wrist_roll_Link.STL"/>
     <mesh name="left_wrist_pitch_Link" content_type="model/stl" file="left_wrist_pitch_Link.STL"/>
     <mesh name="left_wrist_yaw_Link" content_type="model/stl" file="left_wrist_yaw_Link.STL"/>
-    <mesh name="left_hand_camera_Link" content_type="model/stl" file="left_hand_camera_Link.STL"/>
     <mesh name="right_shoulder_pitch_Link" content_type="model/stl" file="right_shoulder_pitch_Link.STL"/>
     <mesh name="right_shoulder_roll_Link" content_type="model/stl" file="right_shoulder_roll_Link.STL"/>
     <mesh name="right_shoulder_yaw_Link" content_type="model/stl" file="right_shoulder_yaw_Link.STL"/>
@@ -60,7 +59,6 @@
     <mesh name="right_wrist_roll_Link" content_type="model/stl" file="right_wrist_roll_Link.STL"/>
     <mesh name="right_wrist_pitch_Link" content_type="model/stl" file="right_wrist_pitch_Link.STL"/>
     <mesh name="right_wrist_yaw_Link" content_type="model/stl" file="right_wrist_yaw_Link.STL"/>
-    <mesh name="right_hand_camera_Link" content_type="model/stl" file="right_hand_camera_Link.STL"/>
     <mesh name="D457_in_torso_Link" content_type="model/stl" file="D457_in_torso_Link.STL"/>
     <mesh name="D415_in_torso_Link" content_type="model/stl" file="D415_in_torso_Link.STL"/>
     <mesh name="senyun_in_torso_Link" content_type="model/stl" file="senyun_in_torso_Link.STL"/>
@@ -173,7 +171,6 @@
                           <geom class="visual" pos="0.048 0 0" quat="0.5 -0.5 0.5 -0.5" type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="l_palm"/>
                           <geom class="collision" size="0.028 0.00725" pos="0.05525 0 0" quat="0.5 -0.5 0.5 -0.5" type="cylinder"/>
                           <geom class="collision" size="0.02 0.041 0.0425" pos="0.105 0 0" quat="0.5 -0.5 0.5 -0.5" type="box"/>
-                          <geom class="visual" pos="0.04 -0.007 0.095" quat="0.938687 0.0862532 0.137101 -0.304352" type="mesh" rgba="0.1 0.1 0.1 1" mesh="left_hand_camera_Link"/>
                           <geom class="visual" pos="0.144423 0.0031978 0.0079501" quat="0.5 -0.5 0.5 -0.5" type="mesh" mesh="finger_abad"/>
                           <body name="L_thumb_roll_link" pos="0.094851 0 0.018529" quat="0.5 -0.5 0.5 -0.5" gravcomp="1">
                             <inertial pos="0.018588 0.0062386 0.0002106" quat="0.998964 -0.0338048 -0.0185812 0.0241531" mass="0.0179" diaginertia="3.64497e-06 2.68176e-06 1.75327e-06"/>
@@ -315,7 +312,6 @@
                           <geom class="visual" pos="0.048 0 0" quat="0.5 0.5 0.5 0.5" type="mesh" rgba="0.752941 0.752941 0.752941 1" mesh="r_palm"/>
                           <geom class="collision" size="0.028 0.00725" pos="0.05525 0 0" quat="0.5 0.5 0.5 0.5" type="cylinder"/>
                           <geom class="collision" size="0.02 0.041 0.0425" pos="0.105 0 0" quat="0.5 0.5 0.5 0.5" type="box"/>
-                          <geom class="visual" pos="0.04 0.007 0.095" quat="0.938687 -0.0862532 0.137101 0.304352" type="mesh" rgba="0.1 0.1 0.1 1" mesh="right_hand_camera_Link"/>
                           <geom class="visual" pos="0.144423 -0.0031978 0.0079501" quat="0.5 0.5 0.5 0.5" type="mesh" mesh="finger_abad"/>
                           <body name="R_thumb_roll_link" pos="0.094851 0 0.018529" quat="0.5 0.5 0.5 0.5" gravcomp="1">
                             <inertial pos="0.018588 -0.0062386 0.0002106" quat="0.998964 0.0338048 -0.0185812 -0.0241531" mass="0.0179" diaginertia="3.64497e-06 2.68176e-06 1.75327e-06"/>

@@ -33,6 +33,13 @@ def test_only_arms_and_hands_are_actuated(sim):
     assert np.allclose(m.actuator_biasprm[:, 1], -m.actuator_gainprm[:, 0])
 
 
+def test_wrist_cameras_removed(sim):
+    """Our robot has no wrist cameras (the official model does)."""
+    m = sim.model
+    mesh_names = {m.mesh(i).name for i in range(m.nmesh)}
+    assert not mesh_names & set(a3u.WRIST_CAMERA_MESHES.values())
+
+
 def test_home_pose_is_collision_free_and_held(sim):
     sim.reset()
     assert sim.data.ncon == 0 or all(

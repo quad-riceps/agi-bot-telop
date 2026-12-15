@@ -7,9 +7,9 @@ few damped Gauss-Newton steps per frame, warm-started from the previous solution
   the finger's chain length. This captures curl (the vector shortens) and spread (its
   direction) independent of finger length. Robot target = robot finger length times the
   normalised human vector.
-* thumb: thumb knuckle (CMC) -> MCP, -> IP and -> tip vectors, scaled by the robot/human
-  hand-size ratio (from the four fingers). The intermediate points disambiguate the
-  thumb's roll / abduction.
+* thumb: CMC -> MCP direction (roll / abduction), plus MCP -> tip and CMC -> tip vectors
+  normalised by their chain lengths like the fingers. The robot thumb's proportions differ
+  a lot from a human's, so absolute lengths would make it curl when the human's is straight.
 * pinch: thumb tip -> finger tip vectors, scaled by the hand-size ratio, active only when the
   human pinches (thumb-tip distance below ``pinch_on``) and driven to zero below
   ``pinch_full`` so the robot fingertips actually close on each other.
@@ -77,7 +77,7 @@ class HandRetargeter:
         self._tip_sites = {f: m.site(rh.tip_site(side, f)).id for f in ("thumb", *FINGERS)}
         self._base_bodies = {f: m.body(rh.finger_base_body(side, f)).id for f in FINGERS}
         self._base_bodies["thumb"] = m.body(rh.thumb_bodies(side)[0]).id
-        _, thumb_mcp, thumb_dip = rh.thumb_bodies(side)
+        _, thumb_mcp, _ = rh.thumb_bodies(side)
         # All keypoints used by the cost terms: "tip:<f>" sites, "base:<f>" / "body:<thumb_*>" bodies.
         self._points: list[tuple[str, int]] = []
         self._point_index: dict[str, int] = {}
@@ -87,9 +87,8 @@ class HandRetargeter:
         for f, bid in self._base_bodies.items():
             self._point_index[f"base:{f}"] = len(self._points)
             self._points.append(("body", bid))
-        for name, body in (("thumb_mcp", thumb_mcp), ("thumb_ip", thumb_dip)):
-            self._point_index[f"body:{name}"] = len(self._points)
-            self._points.append(("body", m.body(body).id))
+        self._point_index["body:thumb_mcp"] = len(self._points)
+        self._points.append(("body", m.body(thumb_mcp).id))
 
         # Robot reference geometry at the open hand (all finger joints zero).
         self.q = np.clip(np.zeros(len(names)), self.lower, self.upper)
@@ -97,6 +96,12 @@ class HandRetargeter:
         self.palm_rotation = rh.robot_palm_rotation(m, self.data, side)  # in wrist frame
         k = rh.robot_hand_keypoints(m, self.data, side)
         self.finger_length = {f: _chain_length(k[list(FINGER_JOINTS[f][1:])]) for f in FINGERS}
+        cmc, mcp, ip, tip = THUMB
+        self.thumb_lengths = {
+            "meta": float(np.linalg.norm(k[mcp] - k[cmc])),
+            "distal": _chain_length(k[[mcp, ip, tip]]),
+            "total": _chain_length(k[[cmc, mcp, ip, tip]]),
+        }
 
         self._jac_all = np.zeros((len(self._points), 3, m.nv))
         self._pos_all = np.zeros((len(self._points), 3))
@@ -154,12 +159,22 @@ class HandRetargeter:
         # Hand-size ratio robot/human, from the four fingers.
         scale = float(np.mean(scales))
 
-        # Thumb: its knuckle -> MCP, -> IP and -> tip vectors, scaled by the hand-size ratio.
+        # Thumb, normalised by chain lengths like the fingers (the robot thumb's proportions are
+        # far from human: its MCP -> IP part is ~2x longer, so matching absolute lengths would
+        # curl it even when the human thumb is straight):
+        #   CMC -> MCP direction (metacarpal: roll / abduction),
+        #   MCP -> tip over the MCP..tip chain length (curl of the distal part),
+        #   CMC -> tip over the whole chain length (overall reach / curl).
         cmc, mcp, ip, tip = THUMB
-        for name, idx in (("thumb_mcp", mcp), ("thumb_ip", ip), ("thumb", tip)):
-            w = cfg.thumb_weight if name == "thumb" else 0.5 * cfg.thumb_weight
-            point = f"tip:{name}" if name == "thumb" else f"body:{name}"
-            targets.append(("base:thumb", point, scale * (k[idx] - k[cmc]), w))
+        meta = k[mcp] - k[cmc]
+        meta_dir = meta / max(np.linalg.norm(meta), 1e-6)
+        distal_h = max(_chain_length(k[[mcp, ip, tip]]), 1e-6)
+        total_h = max(_chain_length(k[[cmc, mcp, ip, tip]]), 1e-6)
+        r = self.thumb_lengths
+        targets.append(("base:thumb", "body:thumb_mcp", r["meta"] * meta_dir, 0.5 * cfg.thumb_weight))
+        targets.append(("body:thumb_mcp", "tip:thumb", r["distal"] * (k[tip] - k[mcp]) / distal_h,
+                        0.5 * cfg.thumb_weight))
+        targets.append(("base:thumb", "tip:thumb", r["total"] * (k[tip] - k[cmc]) / total_h, cfg.thumb_weight))
 
         span = cfg.pinch_on - cfg.pinch_full
         for f in FINGERS:
