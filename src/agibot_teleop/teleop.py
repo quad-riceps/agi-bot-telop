@@ -57,6 +57,10 @@ class TeleopConfig:
     ramp_time: float = 1.5          # [s] soft start after (re-)anchoring
     smoothing: float = 0.2          # low-pass on palm targets per update (0 = off, ->1 = slow)
     mapping: str = "relative"       # "relative" (clutched) or "absolute" (needs a fixed alignment)
+    # Palm targets are clamped to this box in the robot frame [m] (min xyz, max xyz): in front of
+    # the torso, around the arms' reach. A guard against tracking glitches / a misplaced scene.
+    workspace: tuple[tuple[float, float, float], tuple[float, float, float]] | None = (
+        (-0.05, -0.8, 0.6), (0.85, 0.8, 1.9))
     arm: ArmIKConfig = field(default_factory=ArmIKConfig)
     hand: HandRetargetConfig = field(default_factory=HandRetargetConfig)
 
@@ -266,6 +270,8 @@ class A3UTeleop:
             else:
                 goal[:3, 3] = a.robot_palm[:3, 3] + self.cfg.position_scale * (h_pos - a.human_pos)
             goal[:3, :3] = slerp(a.robot_palm[:3, :3], h_rot, alpha)
+            if self.cfg.workspace is not None:
+                goal[:3, 3] = np.clip(goal[:3, 3], *self.cfg.workspace)
             # low-pass
             k = 1.0 - self.cfg.smoothing
             prev = self._targets[s]

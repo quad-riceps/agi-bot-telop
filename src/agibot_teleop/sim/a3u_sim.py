@@ -1,7 +1,7 @@
 """Thin wrapper around the A3 Ultra teleop scene: joint-position targets in, state out.
 
-The interface (per-side arm / hand joint targets, in the joint order of ``agibot_teleop.a3u``)
-is the one the real-robot ROS 2 backend will implement as well.
+Implements ``agibot_teleop.backend.RobotBackend`` (per-side arm / hand joint targets, in the
+joint order of ``agibot_teleop.a3u``), like the real-robot ROS 2 backend.
 """
 
 from __future__ import annotations
@@ -36,11 +36,31 @@ class A3USim:
         self._ctrl_hi = m.actuator_ctrlrange[:, 1].copy()
         self.reset()
 
+    # -- RobotBackend ------------------------------------------------------------
+
+    @property
+    def display_model(self) -> mujoco.MjModel:
+        return self.model
+
+    @property
+    def display_data(self) -> mujoco.MjData:
+        return self.data
+
+    def ready(self) -> tuple[bool, str]:
+        return True, ""
+
+    def advance(self, dt: float) -> None:
+        self.step(max(1, round(dt / self.timestep)))
+
+    def close(self) -> None:
+        pass
+
     # -- state -----------------------------------------------------------------
 
-    def reset(self, keyframe: str = "home") -> None:
+    def reset(self, keyframe: str = "home") -> bool:
         mujoco.mj_resetDataKeyframe(self.model, self.data, self.model.key(keyframe).id)
         mujoco.mj_forward(self.model, self.data)
+        return True
 
     @property
     def time(self) -> float:

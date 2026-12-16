@@ -16,6 +16,7 @@ OFFICIAL_URDF = ASSETS_DIR / "A3-A3U-robot-model" / "a3_ultra_p1d0" / "urdf" / "
 
 # Fixed-base teleop scene generated from OFFICIAL_MJCF by scripts/build_a3u_scene.py.
 TELEOP_SCENE = ASSETS_DIR / "scene_teleop.xml"
+REAL_SCENE = ASSETS_DIR / "scene_real.xml"  # same robot, no table / objects (the real robot's twin)
 
 SIDES = ("left", "right")
 _HAND_PREFIX = {"left": "L", "right": "R"}

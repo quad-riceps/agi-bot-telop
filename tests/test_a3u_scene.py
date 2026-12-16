@@ -4,7 +4,7 @@ import pytest
 
 from agibot_teleop import a3u
 from agibot_teleop.sim.a3u_sim import A3USim
-from agibot_teleop.sim.scene import write_teleop_scene
+from agibot_teleop.sim.scene import REAL_SCENE_CONFIG, write_teleop_scene
 
 
 @pytest.fixture(scope="module")
@@ -12,10 +12,11 @@ def sim() -> A3USim:
     return A3USim()
 
 
-def test_committed_scene_matches_builder(tmp_path):
-    """assets/agibot_a3u/scene_teleop.xml must be regenerated when scene.py changes."""
-    fresh = write_teleop_scene(tmp_path / "scene_teleop.xml").read_text()
-    committed = a3u.TELEOP_SCENE.read_text()
+@pytest.mark.parametrize("committed_path, cfg", [(a3u.TELEOP_SCENE, None), (a3u.REAL_SCENE, REAL_SCENE_CONFIG)])
+def test_committed_scene_matches_builder(tmp_path, committed_path, cfg):
+    """assets/agibot_a3u/scene_*.xml must be regenerated when scene.py changes."""
+    fresh = write_teleop_scene(tmp_path / committed_path.name, cfg).read_text()
+    committed = committed_path.read_text()
     # meshdir differs because the files live in different folders
     strip = lambda s: "\n".join(l for l in s.splitlines() if "meshdir=" not in l)
     assert strip(fresh) == strip(committed), "run: uv run scripts/build_a3u_scene.py"

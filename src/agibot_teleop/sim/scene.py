@@ -112,6 +112,16 @@ def write_teleop_scene(path: Path = a3u.TELEOP_SCENE, cfg: SceneConfig | None = 
     return path
 
 
+REAL_SCENE_CONFIG = SceneConfig(add_table=False, add_objects=False)
+
+
+def write_standard_scenes(cfg: SceneConfig | None = None) -> list[Path]:
+    """(Re)generate the sim scene (with table) and the real-robot twin scene (without)."""
+    cfg = cfg or SceneConfig()
+    real = SceneConfig(**{**cfg.__dict__, "add_table": False, "add_objects": False})
+    return [write_teleop_scene(a3u.TELEOP_SCENE, cfg), write_teleop_scene(a3u.REAL_SCENE, real)]
+
+
 def load_teleop_model(path: Path = a3u.TELEOP_SCENE) -> mujoco.MjModel:
     """Load the generated scene, building it first if it does not exist yet."""
     if not Path(path).exists():

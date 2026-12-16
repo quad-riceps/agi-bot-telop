@@ -24,6 +24,25 @@ uv run scripts/sim_a3u.py --ip $AVP_IP --place 1.5 0 0 180                 # mov
 uv run pytest
 ```
 
+## Real A3 Ultra (ROS 2 Jazzy container; PC on the robot network)
+```bash
+docker/run.sh scripts/real/a3u_probe.py                                 # 1. what does the robot publish (read only)
+docker/run.sh scripts/real/a3u_mirror.py --viewer                        # 2. twin follows the measured robot (read only)
+docker/run.sh scripts/teleop_a3u_real.py --ip $AVP_IP --dry-run          # 3. full teleop, nothing sent
+docker/run.sh scripts/real/a3u_joint_test.py --joint left_wrist_yaw_joint   # 4. one joint, +-0.1 rad (robot in MOTION)
+docker/run.sh scripts/real/a3u_joint_test.py --hand-joint L_index_pip_joint --force-hands
+docker/run.sh scripts/teleop_a3u_real.py --ip $AVP_IP                    # 5. arms, 0.5 rad/s
+docker/run.sh scripts/teleop_a3u_real.py --ip $AVP_IP --hands --max-joint-vel 1.0   # 6. + hands
+docker/run.sh bash                                                       # shell: ros2 topic list / echo ...
+REBUILD=1 docker/run.sh true                                             # rebuild the image (after dependency changes)
+```
+Without the robot (fake robot, two terminals):
+```bash
+A3U_ENV=fake NAME=fake_a3u docker/run.sh -m agibot_teleop.real.fake_robot
+A3U_ENV=fake docker/run.sh scripts/teleop_a3u_real.py --fake [--ip $AVP_IP]
+A3U_ENV=fake docker/run.sh pytest
+```
+
 ## Upstream examples (after fetch_upstream_examples.sh)
 
 Connection check:
