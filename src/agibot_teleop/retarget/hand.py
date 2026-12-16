@@ -42,6 +42,7 @@ class HandRetargetConfig:
     smooth_weight: float = 2e-5  # pull towards the previous solution (temporal smoothing)
     thumb_restart_threshold: float = 0.01  # [m] thumb-tip error that triggers re-seeding
     thumb_restart_cooldown: int = 25       # [solves] minimum spacing between re-seeds
+    restart_max_backoff: int = 8           # cooldown multiplier cap while re-seeding doesn't help
     restart_cost: float = 5e-3             # weighted squared error [m^2] that triggers re-seeding
 
 
@@ -115,6 +116,7 @@ class HandRetargeter:
         fractions = ([0.2, 0.2, 0.5], [0.8, 0.2, 0.5], [0.2, 0.8, 0.5], [0.8, 0.8, 0.5], [0.5, 0.5, 0.5])
         self._thumb_seeds = [lo + np.array(f) * (hi - lo) for f in fractions]
         self._restart_cooldown = 0
+        self._restart_backoff = 1
 
     # -- robot kinematics --------------------------------------------------------
 
@@ -144,6 +146,7 @@ class HandRetargeter:
     def reset(self, q: np.ndarray | None = None) -> None:
         self.q = np.clip(np.zeros(len(self.lower)) if q is None else np.asarray(q, float), self.lower, self.upper)
         self._restart_cooldown = 0
+        self._restart_backoff = 1
 
     def human_targets(self, hand: HumanHand) -> list[tuple[str, str, np.ndarray, float]]:
         """(from point, to point, target vector in the robot palm frame, weight) terms."""
@@ -258,13 +261,15 @@ class HandRetargeter:
         # The thumb has local minima (e.g. stuck straight at its MCP limit). If the fit is
         # clearly bad, retry from a few thumb seeds and keep the best one (rate limited).
         # While pinching the thumb is pulled off its shape target on purpose, so then only the
-        # total cost is used as trigger.
+        # total cost is used as trigger. A real human thumb often can't be matched to within the
+        # threshold at all (different proportions), so while re-seeding doesn't improve the fit
+        # it backs off (each round costs ~45 solver iterations).
         pinching = any(a == "tip:thumb" for a, _, _, _ in raw)
         cost = float(terms[3] @ res**2)
         thumb_off = not pinching and res[thumb_term] > cfg.thumb_restart_threshold
         self._restart_cooldown = max(self._restart_cooldown - 1, 0)
         if self._restart_cooldown == 0 and (thumb_off or cost > cfg.restart_cost):
-            self._restart_cooldown = cfg.thumb_restart_cooldown
+            cost_before = cost
             for seed in self._thumb_seeds:
                 q_try = q.copy()
                 q_try[:3] = seed
@@ -272,5 +277,8 @@ class HandRetargeter:
                 cost_try = float(terms[3] @ res_try**2)
                 if cost_try < cost:
                     q, cost = q_try, cost_try
+            improved = cost < 0.8 * cost_before
+            self._restart_backoff = 1 if improved else min(2 * self._restart_backoff, cfg.restart_max_backoff)
+            self._restart_cooldown = cfg.thumb_restart_cooldown * self._restart_backoff
         self.q = q
         return q.copy()

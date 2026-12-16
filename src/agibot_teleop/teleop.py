@@ -83,9 +83,31 @@ def rot_z(angle: float) -> np.ndarray:
     return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
 
 
+def _rotvec(R: np.ndarray) -> np.ndarray:
+    """Rotation matrix -> rotation vector (log map). Plain numpy: scipy's Rotation costs
+    ~0.1 ms per conversion, which adds up at 100 Hz."""
+    w = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
+    cos = np.clip((R[0, 0] + R[1, 1] + R[2, 2] - 1.0) / 2.0, -1.0, 1.0)
+    angle = np.arccos(cos)
+    if angle < 1e-6:
+        return w / 2.0
+    if angle > np.pi - 1e-4:  # near 180 deg the antisymmetric part vanishes
+        return Rotation.from_matrix(R).as_rotvec()
+    return w * (angle / (2.0 * np.sin(angle)))
+
+
+def _rotmat(v: np.ndarray) -> np.ndarray:
+    """Rotation vector -> matrix (Rodrigues)."""
+    angle = np.sqrt(v @ v)
+    if angle < 1e-12:
+        return np.eye(3)
+    x, y, z = v / angle
+    K = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    return np.eye(3) + np.sin(angle) * K + (1.0 - np.cos(angle)) * (K @ K)
+
+
 def slerp(R0: np.ndarray, R1: np.ndarray, alpha: float) -> np.ndarray:
-    delta = Rotation.from_matrix(R0.T @ R1).as_rotvec()
-    return R0 @ Rotation.from_rotvec(alpha * delta).as_matrix()
+    return R0 @ _rotmat(alpha * _rotvec(R0.T @ R1))
 
 
 def user_yaw(frame: HumanFrame) -> float:

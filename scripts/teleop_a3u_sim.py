@@ -30,6 +30,7 @@ from agibot_teleop.teleop import A3UTeleop, SceneAligner, State, TeleopConfig, p
 CONTROL_DT = 0.01  # 100 Hz
 MAX_LAG = 0.05     # [s] if the sim falls further behind the wall clock, skip ahead instead of lagging
 VIEW_DT = 1 / 60
+STREAM_HZ = 90     # pose stream to the AVP (its display rate); the sim changes at 100 Hz anyway
 KEY_SPACE, KEY_BACKSPACE = 32, 259
 
 
@@ -124,7 +125,7 @@ def main() -> None:
     if show_ar:
         streamer.configure_mujoco(xml_path=str(sim.xml_path), model=sim.model, data=sim.data,
                                   relative_to=yaw_placement(world_from_robot) if world_from_robot is not None else None,
-                                  grpc_port=args.port)
+                                  grpc_port=args.port, streaming_hz=STREAM_HZ)
         # configure_mujoco() silently switches hand tracking to the scene ("sim") frame, i.e. it
         # pre-applies inv(world_from_robot). The teleop applies that itself, so keep tracking in
         # the AVP world frame or the targets get rotated by the placement yaw twice.
@@ -146,6 +147,9 @@ def main() -> None:
     last_view, last_state, last_count = 0.0, None, None
     cmd = None
     skipped, last_skip_report = 0.0, 0.0
+    # [s] time spent per section since the last lag report, to see where a slow loop goes
+    timing = dict.fromkeys(("tracking", "teleop", "sim", "stream"), 0.0)
+    ticks = 0
     try:
         while viewer is None or viewer.is_running():
             wall = time.perf_counter() - start
@@ -167,20 +171,34 @@ def main() -> None:
                 wall = time.perf_counter() - start
                 skipped += behind - CONTROL_DT
                 if wall - last_skip_report > 2.0:
-                    print(f"[warn] loop too slow, skipped {skipped * 1000:.0f} ms of sim time so far")
+                    per_tick = ", ".join(f"{k} {1000 * v / max(ticks, 1):.1f}" for k, v in timing.items())
+                    print(f"[warn] loop too slow, skipped {skipped * 1000:.0f} ms of sim time so far "
+                          f"(ms per {CONTROL_DT * 1000:.0f} ms tick: {per_tick})")
+                    timing = dict.fromkeys(timing, 0.0)
+                    ticks = 0
                     last_skip_report = wall
 
-            frame = read_frame(sim.time) if streamer is not None else None
+            stepped = False
+            if sim.time < wall:  # a control tick is due
+                t0 = time.perf_counter()
+                frame = read_frame(sim.time) if streamer is not None else None
+                timing["tracking"] += time.perf_counter() - t0
             budget = 5
             while sim.time < wall and budget > 0:
+                t0 = time.perf_counter()
                 if synthetic is not None:
                     frame = read_frame(sim.time)
                 cmd = teleop.update(frame, sim.time, CONTROL_DT)
+                t1 = time.perf_counter()
                 for s in a3u.SIDES:
                     sim.set_arm_targets(s, cmd.arm[s])
                     sim.set_hand_targets(s, cmd.hand[s])
                 sim.step(steps)
+                timing["teleop"] += t1 - t0
+                timing["sim"] += time.perf_counter() - t1
+                ticks += 1
                 budget -= 1
+                stepped = True
 
             if cmd is not None:
                 if cmd.state != last_state:
@@ -194,8 +212,11 @@ def main() -> None:
                     draw_targets(viewer, cmd.palm_targets, cmd.state == State.ENGAGED)
                 viewer.sync()
                 last_view = wall
-            if streamer is not None and not args.no_ar:
+            if stepped and streamer is not None and not args.no_ar:
+                # once per control tick: the poses only change when the sim steps
+                t0 = time.perf_counter()
                 streamer.update_sim()
+                timing["stream"] += time.perf_counter() - t0
             time.sleep(0.001)
     except KeyboardInterrupt:
         pass

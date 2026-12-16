@@ -35,6 +35,7 @@ uv run pytest                                                              # sce
    **Space** in the MuJoCo viewer pauses/resumes. **Backspace** resets the scene.
    The local viewer is off with `--ip` (the scene is in the headset); add `--viewer` to open it.
 5. Manual placement instead: `--place X Y Z YAW` (headset frame, z-up, metres). It uses relative, clutched hand motion (`--scale` to amplify); `--mapping absolute` keeps absolute positions.
+6. Lag: the loop must finish one 10 ms control tick (teleop + 10 sim steps) in real time. If it can't, it skips sim time and prints `[warn] loop too slow ... (ms per 10 ms tick: tracking, teleop, sim, stream)`. On a laptop, plug it in and set the power mode to Performance. In power-saving modes the CPU clocks down between ticks and every tick takes about twice as long.
 
 ## Layout
 

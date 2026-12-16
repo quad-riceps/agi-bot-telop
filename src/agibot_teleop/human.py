@@ -32,6 +32,11 @@ KNUCKLE = {f: FINGER_JOINTS[f][1] for f in FINGERS}
 TIP = {"thumb": 4, **{f: FINGER_JOINTS[f][4] for f in FINGERS}}
 
 
+def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    # np.cross has a lot of overhead for single 3-vectors (called several times per frame)
+    return np.array([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]])
+
+
 def palm_frame(wrist: np.ndarray, index_mcp: np.ndarray, middle_mcp: np.ndarray,
                ring_mcp: np.ndarray, little_mcp: np.ndarray) -> np.ndarray:
     """Rotation matrix (columns = axes) of a palm frame defined by hand keypoints.
@@ -44,9 +49,9 @@ def palm_frame(wrist: np.ndarray, index_mcp: np.ndarray, middle_mcp: np.ndarray,
     x = middle_mcp - wrist
     x = x / np.linalg.norm(x)
     across = (index_mcp + middle_mcp) / 2 - (ring_mcp + little_mcp) / 2
-    z = np.cross(x, across)
+    z = _cross(x, across)
     z = z / np.linalg.norm(z)
-    y = np.cross(z, x)
+    y = _cross(z, x)
     return np.column_stack([x, y, z])
 
 
